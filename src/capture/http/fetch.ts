@@ -1,0 +1,35 @@
+export interface FetchTextResult {
+  finalUrl: string;
+  httpStatus: number;
+  contentType: string | null;
+  body: string;
+}
+
+export interface FetchTextOptions {
+  timeoutMs?: number;
+  userAgent?: string;
+}
+
+const DEFAULT_TIMEOUT_MS = 10_000;
+const DEFAULT_USER_AGENT = 'slack-link-capture/1.0';
+
+export async function fetchTextResource(
+  url: string,
+  options: FetchTextOptions = {},
+): Promise<FetchTextResult> {
+  const response = await fetch(url, {
+    headers: {
+      accept: 'text/html,application/xhtml+xml;q=0.9,text/plain;q=0.8,*/*;q=0.1',
+      'user-agent': options.userAgent ?? process.env.SCRAPE_USER_AGENT ?? DEFAULT_USER_AGENT,
+    },
+    redirect: 'follow',
+    signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+  });
+
+  return {
+    finalUrl: response.url,
+    httpStatus: response.status,
+    contentType: response.headers.get('content-type'),
+    body: await response.text(),
+  };
+}
