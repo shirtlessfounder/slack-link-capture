@@ -215,4 +215,28 @@ describe('fetchTextResource', () => {
       message: `Timed out fetching ${url} after 25ms`,
     });
   });
+
+  it('rejects with the same stable timeout error when headers arrive but the body stalls', async () => {
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+      response.write('partial');
+    });
+    servers.push(server);
+
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', () => resolve());
+    });
+
+    const address = server.address();
+
+    if (address === null || typeof address === 'string') {
+      throw new Error('expected tcp server address');
+    }
+
+    const url = `http://127.0.0.1:${address.port}/body-stall`;
+
+    await expect(fetchTextResource(url, { timeoutMs: 25 })).rejects.toMatchObject({
+      message: `Timed out fetching ${url} after 25ms`,
+    });
+  });
 });

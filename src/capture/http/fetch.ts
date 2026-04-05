@@ -17,6 +17,14 @@ function isTimeoutError(error: unknown): error is Error {
   return error instanceof Error && error.name === 'TimeoutError';
 }
 
+function normalizeTimeoutError(url: string, timeoutMs: number, error: unknown): never {
+  if (isTimeoutError(error)) {
+    throw new Error(`Timed out fetching ${url} after ${timeoutMs}ms`, { cause: error });
+  }
+
+  throw error;
+}
+
 export async function fetchTextResource(
   url: string,
   options: FetchTextOptions = {},
@@ -35,17 +43,21 @@ export async function fetchTextResource(
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
-    if (isTimeoutError(error)) {
-      throw new Error(`Timed out fetching ${url} after ${timeoutMs}ms`, { cause: error });
-    }
+    normalizeTimeoutError(url, timeoutMs, error);
+  }
 
-    throw error;
+  let body: string;
+
+  try {
+    body = await response.text();
+  } catch (error) {
+    normalizeTimeoutError(url, timeoutMs, error);
   }
 
   return {
     finalUrl: response.url,
     httpStatus: response.status,
     contentType: response.headers.get('content-type'),
-    body: await response.text(),
+    body,
   };
 }
