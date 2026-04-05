@@ -104,6 +104,7 @@ function buildMarkdown(
 }
 
 function extractGitHubContent(html: string, url: string): {
+  hasStructuredBody: boolean;
   title: string | null;
   author: string | null;
   contentHtml: string | null;
@@ -123,6 +124,7 @@ function extractGitHubContent(html: string, url: string): {
   const author = queryText(document, ['.gh-header-meta .author', '.timeline-comment .author']);
 
   return {
+    hasStructuredBody: bodyElement !== null,
     title,
     author,
     contentHtml: normalizeText(bodyElement?.innerHTML) === null ? null : bodyElement?.innerHTML ?? null,
@@ -145,9 +147,12 @@ export async function captureGitHubUrl(
 
   const structured = extractGitHubContent(result.rawHtml, result.finalUrl);
   const title = structured.title ?? result.title;
-  const readableText = structured.readableText ?? result.readableText;
-  const normalizedMarkdown =
-    buildMarkdown(title, structured.contentHtml, readableText) ?? result.normalizedMarkdown;
+  const readableText = structured.hasStructuredBody
+    ? structured.readableText ?? result.readableText
+    : result.readableText;
+  const normalizedMarkdown = structured.hasStructuredBody
+    ? buildMarkdown(title, structured.contentHtml, readableText) ?? result.normalizedMarkdown
+    : result.normalizedMarkdown;
 
   return {
     ...result,
