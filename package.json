@@ -1,0 +1,37 @@
+{
+  "name": "slack-link-capture",
+  "version": "1.0.0",
+  "description": "CLI worker for capturing and storing links posted in Slack.",
+  "private": true,
+  "packageManager": "pnpm@10.12.1",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "cli": "tsx src/cli.ts",
+    "migrate": "tsx src/db/migrate.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:integration": "vitest run tests/integration",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mozilla/readability": "^0.6.0",
+    "@slack/web-api": "^7.15.0",
+    "jsdom": "^29.0.1",
+    "p-limit": "^7.3.0",
+    "pdf-parse": "^2.4.5",
+    "pg": "^8.20.0",
+    "playwright": "^1.59.1",
+    "turndown": "^7.2.4",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@types/node": "^25.5.2",
+    "@types/pg": "^8.20.0",
+    "tsx": "^4.21.0",
+    "typescript": "^6.0.2",
+    "vitest": "^4.1.2"
+  }
+}
