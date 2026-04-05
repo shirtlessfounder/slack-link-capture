@@ -16,9 +16,17 @@ function normalizeText(value: string | null | undefined): string | null {
   return normalized.length > 0 ? normalized : null;
 }
 
-function buildMarkdown(title: string | null, contentHtml: string | null): string | null {
+function buildMarkdown(
+  title: string | null,
+  contentHtml: string | null,
+  fallbackText: string | null,
+): string | null {
   if (contentHtml === null) {
-    return title === null ? null : `# ${title}`;
+    if (fallbackText === null) {
+      return title === null ? null : `# ${title}`;
+    }
+
+    return title === null ? fallbackText : `# ${title}\n\n${fallbackText}`;
   }
 
   const markdown = convertHtmlToMarkdown(contentHtml);
@@ -59,7 +67,7 @@ export async function captureGenericUrl(
     author: readable?.byline ?? null,
     publishedAt: null,
     rawHtml,
-    normalizedMarkdown: buildMarkdown(title, readable?.contentHtml ?? null),
+    normalizedMarkdown: buildMarkdown(title, readable?.contentHtml ?? null, readableText),
     readableText,
     rawPayload: null,
     media: [],
