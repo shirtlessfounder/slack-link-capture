@@ -1,0 +1,15 @@
+{
+  "messages": [
+    {
+      "ts": "1712345678.123456",
+      "text": "Story https://example.com/story?utm_source=slack",
+      "user": "U123"
+    },
+    {
+      "ts": "1712345679.123456",
+      "text": "Tweet <https://twitter.com/OpenAI/status/1234567890?utm_medium=social&s=20|tweet>",
+      "user": "U456"
+    }
+  ],
+  "nextCursor": null
+}
