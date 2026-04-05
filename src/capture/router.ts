@@ -9,10 +9,6 @@ export function routeCaptureAdapter(input: string | URL): CaptureAdapterName {
   const hostname = normalizeHostname(url.hostname);
   const pathname = url.pathname.toLowerCase();
 
-  if (pathname.endsWith('.pdf')) {
-    return 'pdf';
-  }
-
   if (hostname === 'x.com' || hostname === 'twitter.com') {
     return 'x';
   }
@@ -23,6 +19,10 @@ export function routeCaptureAdapter(input: string | URL): CaptureAdapterName {
 
   if (hostname === 'github.com') {
     return 'github';
+  }
+
+  if (pathname.endsWith('.pdf')) {
+    return 'pdf';
   }
 
   return 'generic';
