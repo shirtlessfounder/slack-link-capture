@@ -115,13 +115,18 @@ function extractGitHubContent(html: string, url: string): {
   const bodyElement = queryElement(document, [
     '.js-comment-body',
     '.comment-body.markdown-body',
+    '.commit-desc',
     'article.markdown-body',
   ]);
   const title =
-    queryText(document, ['.js-issue-title', '[data-testid="issue-title"]']) ??
+    queryText(document, ['.js-issue-title', '[data-testid="issue-title"]', '.commit-title']) ??
     queryAttribute(document, ['meta[property="og:title"]'], 'content') ??
     normalizeText(document.title);
-  const author = queryText(document, ['.gh-header-meta .author', '.timeline-comment .author']);
+  const author = queryText(document, [
+    '.gh-header-meta .author',
+    '.timeline-comment .author',
+    '.commit-author',
+  ]);
 
   return {
     hasStructuredBody: bodyElement !== null,

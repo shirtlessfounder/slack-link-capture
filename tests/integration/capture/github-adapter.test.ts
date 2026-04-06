@@ -84,4 +84,47 @@ describe('captureGitHubUrl', () => {
     expect(githubResult.normalizedMarkdown).toContain('## Checklist');
     expect(githubResult.normalizedMarkdown).toMatch(/\n[*-]\s+Preserve list structure\./);
   });
+
+  it('extracts structured commit page content from github html', async () => {
+    const commitHtml = `<!doctype html>
+      <html lang="en">
+        <head>
+          <title>Refine public adapter routing · example/slack-link-capture@abc123 · GitHub</title>
+        </head>
+        <body>
+          <main>
+            <div class="commit full-commit">
+              <h1 class="commit-title">Refine public adapter routing</h1>
+              <div class="commit-meta">
+                <a class="commit-author user-mention" href="/octocat">octocat</a>
+              </div>
+              <div class="commit-desc">
+                <pre>Preserve content-type PDF routing.
+
+Add resolved URL PDF detection.</pre>
+              </div>
+            </div>
+          </main>
+        </body>
+      </html>`;
+
+    const result = await captureGitHubUrl(
+      'https://github.com/example/slack-link-capture/commit/abc123',
+      {
+        fetcher: async () => ({
+          finalUrl: 'https://github.com/example/slack-link-capture/commit/abc123',
+          httpStatus: 200,
+          contentType: 'text/html; charset=utf-8',
+          body: commitHtml,
+        }),
+      },
+    );
+
+    expect(result.adapter).toBe('github');
+    expect(result.title).toBe('Refine public adapter routing');
+    expect(result.author).toBe('octocat');
+    expect(result.readableText).toContain('Preserve content-type PDF routing.');
+    expect(result.normalizedMarkdown).toContain('# Refine public adapter routing');
+    expect(result.normalizedMarkdown).toContain('Add resolved URL PDF detection.');
+  });
 });

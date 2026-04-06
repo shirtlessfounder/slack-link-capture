@@ -17,4 +17,18 @@ describe('routeCaptureAdapter', () => {
     expect(routeCaptureAdapter('https://example.com/story.pdf')).toBe('pdf');
     expect(routeCaptureAdapter('https://example.com/story')).toBe('generic');
   });
+
+  it('routes to pdf when fetch metadata identifies a pdf resource', () => {
+    expect(
+      routeCaptureAdapter('https://example.com/download', {
+        contentType: 'application/pdf',
+      }),
+    ).toBe('pdf');
+
+    expect(
+      routeCaptureAdapter('https://example.com/download', {
+        finalUrl: 'https://cdn.example.com/files/report.pdf?token=123',
+      }),
+    ).toBe('pdf');
+  });
 });
