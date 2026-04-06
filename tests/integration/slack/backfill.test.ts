@@ -241,4 +241,63 @@ describe('runBackfill', () => {
     expect(attemptsResult.rows.map((row) => row.attempt_number)).toEqual([1, 1]);
     expect(attemptsResult.rows.every((row) => row.finished_at !== null)).toBe(true);
   });
+
+  it('retries failed links during backfill runs', async () => {
+    const historyPage = loadHistoryFixture('quiet-channel.json');
+    const slack = createSlackFixtureApi(
+      { id: 'C777', name: 'quiet', type: 'public_channel' },
+      historyPage,
+    );
+    const links = createLinksRepository(pool);
+    const cursors = createCursorsRepository(pool);
+    const attempts = createAttemptsRepository(pool);
+    const capturedUrls: string[] = [];
+
+    const failedLink = await links.insertPendingLink({
+      url: 'https://example.com/retry-backfill',
+      canonicalUrl: 'https://example.com/retry-backfill',
+      domain: 'example.com',
+      adapter: 'generic',
+      slackTeamId: 'T123',
+      slackChannelId: 'C123',
+      slackChannelName: 'general',
+      slackUserId: 'U123',
+      slackMessageTs: '1712345678.123456',
+      slackPermalink: 'https://slack.test/archives/C123/p1712345678123456',
+    });
+    await links.markLinkFailed(failedLink.id, {
+      errorCode: 'fetch_failed',
+      errorMessage: 'retry me during backfill',
+    });
+
+    await runBackfillJob(
+      {
+        db: pool,
+        slack,
+        links,
+        cursors,
+        attempts,
+        slackTeamId: 'T123',
+        now: () => new Date('2026-04-05T12:00:00.000Z'),
+        captureAdapters: {
+          generic: async (url) => {
+            capturedUrls.push(url);
+            return createCaptureResult({
+              adapter: 'generic',
+              sourceUrl: url,
+              title: 'Retried During Backfill',
+              readableText: 'Retried During Backfill body',
+            });
+          },
+        },
+      },
+      { days: 30 },
+    );
+
+    const retriedLink = await links.findLinkByCanonicalUrl('https://example.com/retry-backfill');
+
+    expect(capturedUrls).toEqual(['https://example.com/retry-backfill']);
+    expect(retriedLink?.status).toBe('captured');
+    expect(retriedLink?.title).toBe('Retried During Backfill');
+  });
 });

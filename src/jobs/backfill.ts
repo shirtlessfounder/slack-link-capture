@@ -37,7 +37,7 @@ export async function runBackfillJob(
 
   await processCaptureQueue(deps, {
     includePending: true,
-    includeFailed: false,
+    includeFailed: true,
     jobName: 'backfill',
   });
 }
