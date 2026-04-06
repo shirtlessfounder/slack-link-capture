@@ -49,21 +49,7 @@ function isRecognizedGitHubPage(pathname: string): boolean {
     return true;
   }
 
-  if (pageType === 'issues' || pageType === 'pull' || pageType === 'commit' || pageType === 'compare') {
-    return true;
-  }
-
-  if (pageType !== 'releases') {
-    return false;
-  }
-
-  const releasesSubpage = segments[3];
-
-  if (releasesSubpage === undefined) {
-    return true;
-  }
-
-  if (releasesSubpage === 'tag') {
+  if (pageType === 'issues' || pageType === 'pull' || pageType === 'commit') {
     return true;
   }
 

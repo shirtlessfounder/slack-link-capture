@@ -11,8 +11,8 @@ describe('routeCaptureAdapter', () => {
     expect(routeCaptureAdapter('https://github.com/openai/openai/issues/123')).toBe('github');
     expect(routeCaptureAdapter('https://github.com/openai/openai/pull/456')).toBe('github');
     expect(routeCaptureAdapter('https://github.com/openai/openai/commit/abcdef123456')).toBe('github');
-    expect(routeCaptureAdapter('https://github.com/openai/openai/compare/main...feature')).toBe('github');
-    expect(routeCaptureAdapter('https://github.com/openai/openai/releases')).toBe('github');
+    expect(routeCaptureAdapter('https://github.com/openai/openai/compare/main...feature')).toBe('generic');
+    expect(routeCaptureAdapter('https://github.com/openai/openai/releases')).toBe('generic');
     expect(routeCaptureAdapter('https://github.com/openai/openai/releases/latest/download/asset.pdf')).toBe('pdf');
     expect(routeCaptureAdapter('https://example.com/story.pdf')).toBe('pdf');
     expect(routeCaptureAdapter('https://example.com/story')).toBe('generic');
