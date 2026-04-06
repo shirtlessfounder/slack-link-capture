@@ -68,7 +68,39 @@ function parsePublishedAt(value: string | null): Date | null {
   return Number.isNaN(publishedAt.valueOf()) ? null : publishedAt;
 }
 
+function extractPublication(document: DocumentLike, title: string | null): string | null {
+  const publication =
+    queryAttribute(document, ['meta[property="og:site_name"]', 'meta[name="application-name"]'], 'content') ??
+    queryText(document, ['.publication-name', '.navbar__site-name']);
+
+  if (publication !== null) {
+    return publication;
+  }
+
+  const documentTitle = normalizeText(document.title);
+
+  if (documentTitle === null) {
+    return null;
+  }
+
+  const segments = documentTitle
+    .split('|')
+    .map((segment) => normalizeText(segment))
+    .filter((segment): segment is string => segment !== null);
+
+  if (segments.length < 2) {
+    return null;
+  }
+
+  if (title !== null && segments[0] === title) {
+    return segments[1] ?? null;
+  }
+
+  return segments[segments.length - 1] ?? null;
+}
+
 function extractSubstackMetadata(html: string, url: string): {
+  publication: string | null;
   title: string | null;
   author: string | null;
   publishedAt: Date | null;
@@ -82,12 +114,14 @@ function extractSubstackMetadata(html: string, url: string): {
   const author =
     queryText(document, ['.pencraft-author-name', '[rel="author"]']) ??
     queryAttribute(document, ['meta[name="author"]'], 'content');
+  const publication = extractPublication(document, title);
   const publishedAt = parsePublishedAt(
     queryAttribute(document, ['time[datetime]'], 'datetime') ??
       queryAttribute(document, ['meta[property="article:published_time"]'], 'content'),
   );
 
   return {
+    publication,
     title,
     author,
     publishedAt,
@@ -108,6 +142,13 @@ export async function captureSubstackUrl(
   }
 
   const metadata = extractSubstackMetadata(result.rawHtml, result.finalUrl);
+  const rawPayload =
+    metadata.publication === null
+      ? result.rawPayload
+      : {
+          ...(result.rawPayload ?? {}),
+          publication: metadata.publication,
+        };
 
   return {
     ...result,
@@ -115,5 +156,6 @@ export async function captureSubstackUrl(
     title: metadata.title ?? result.title,
     author: metadata.author ?? result.author,
     publishedAt: metadata.publishedAt ?? result.publishedAt,
+    rawPayload,
   };
 }

@@ -95,6 +95,36 @@ describe('captureGenericUrl', () => {
     expect(result.normalizedMarkdown).toContain('# Fallback Story');
     expect(result.normalizedMarkdown).toContain('Fallback paragraph one.');
   });
+
+  it('rejects non-ok html responses instead of treating them as captured content', async () => {
+    const server = createServer((request, response) => {
+      if (request.url === '/missing') {
+        response.writeHead(404, { 'content-type': 'text/html; charset=utf-8' });
+        response.end('<html><body><h1>Not found</h1></body></html>');
+        return;
+      }
+
+      response.writeHead(500);
+      response.end();
+    });
+    servers.push(server);
+
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', () => resolve());
+    });
+
+    const address = server.address();
+
+    if (address === null || typeof address === 'string') {
+      throw new Error('expected tcp server address');
+    }
+
+    await expect(
+      captureGenericUrl(`http://127.0.0.1:${address.port}/missing`),
+    ).rejects.toMatchObject({
+      message: `Unexpected HTTP 404 fetching http://127.0.0.1:${address.port}/missing`,
+    });
+  });
 });
 
 describe('fetchTextResource', () => {

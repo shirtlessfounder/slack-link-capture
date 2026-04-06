@@ -23,6 +23,12 @@ describe('capturePdfUrl', () => {
     expect(result.rawHtml).toBeNull();
     expect(result.title).toBeNull();
     expect(result.author).toBeNull();
+    expect(result.rawPayload).toMatchObject({
+      sourceUrl: 'https://example.com/sample.pdf',
+      finalUrl: 'https://example.com/sample.pdf',
+      contentType: 'application/pdf',
+      byteLength: samplePdf.byteLength,
+    });
     expect(result.normalizedMarkdown).toContain('Sample PDF fixture text.');
     expect(result.readableText).toContain('Second line for extraction.');
   });

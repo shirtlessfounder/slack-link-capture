@@ -31,4 +31,24 @@ describe('routeCaptureAdapter', () => {
       }),
     ).toBe('pdf');
   });
+
+  it('uses the resolved host when shortlinks land on specialized adapters', () => {
+    expect(
+      routeCaptureAdapter('https://short.example/x', {
+        finalUrl: 'https://x.com/user/status/1',
+      }),
+    ).toBe('x');
+
+    expect(
+      routeCaptureAdapter('https://short.example/github', {
+        finalUrl: 'https://github.com/openai/openai/issues/123',
+      }),
+    ).toBe('github');
+
+    expect(
+      routeCaptureAdapter('https://short.example/substack', {
+        resolvedUrl: 'https://example.substack.com/p/adapters-at-dawn',
+      }),
+    ).toBe('substack');
+  });
 });

@@ -10,6 +10,30 @@ export interface FetchTextOptions {
   userAgent?: string;
 }
 
+export class FetchResourceError extends Error {
+  readonly contentType: string | null;
+  readonly finalUrl: string;
+  readonly httpStatus: number;
+  readonly responseBody: string | null;
+  readonly url: string;
+
+  constructor(input: {
+    url: string;
+    finalUrl: string;
+    httpStatus: number;
+    contentType: string | null;
+    responseBody?: string | null;
+  }) {
+    super(`Unexpected HTTP ${input.httpStatus} fetching ${input.url}`);
+    this.name = 'FetchResourceError';
+    this.contentType = input.contentType;
+    this.finalUrl = input.finalUrl;
+    this.httpStatus = input.httpStatus;
+    this.responseBody = input.responseBody ?? null;
+    this.url = input.url;
+  }
+}
+
 const DEFAULT_TIMEOUT_MS = 10_000;
 const DEFAULT_USER_AGENT = 'slack-link-capture/1.0';
 
@@ -52,6 +76,16 @@ export async function fetchTextResource(
     body = await response.text();
   } catch (error) {
     normalizeTimeoutError(url, timeoutMs, error);
+  }
+
+  if (!response.ok) {
+    throw new FetchResourceError({
+      url,
+      finalUrl: response.url,
+      httpStatus: response.status,
+      contentType: response.headers.get('content-type'),
+      responseBody: body,
+    });
   }
 
   return {

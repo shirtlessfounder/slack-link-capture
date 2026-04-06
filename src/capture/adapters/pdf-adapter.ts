@@ -1,6 +1,6 @@
 import { PDFParse } from 'pdf-parse';
 
-import type { FetchTextOptions } from '../http/fetch';
+import { FetchResourceError, type FetchTextOptions } from '../http/fetch';
 import type { CaptureResult } from '../types';
 
 export interface FetchBinaryResult {
@@ -63,6 +63,15 @@ export async function fetchBinaryResource(
     normalizeTimeoutError(url, timeoutMs, error);
   }
 
+  if (!response.ok) {
+    throw new FetchResourceError({
+      url,
+      finalUrl: response.url,
+      httpStatus: response.status,
+      contentType: response.headers.get('content-type'),
+    });
+  }
+
   return {
     finalUrl: response.url,
     httpStatus: response.status,
@@ -96,7 +105,14 @@ export async function capturePdfUrl(
       rawHtml: null,
       normalizedMarkdown: extractedText,
       readableText: extractedText,
-      rawPayload: null,
+      rawPayload: {
+        byteLength: response.body.byteLength,
+        contentType: response.contentType,
+        finalUrl: response.finalUrl,
+        pageCount: result.total,
+        sourceUrl: url,
+        text: extractedText,
+      },
       media: [],
     };
   } finally {

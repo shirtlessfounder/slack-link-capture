@@ -24,6 +24,9 @@ describe('captureSubstackUrl', () => {
     expect(result.author).toBe('Ada Lovelace');
     expect(result.publishedAt?.toISOString()).toBe('2026-01-15T12:30:00.000Z');
     expect(result.rawHtml).toContain('<article class="post">');
+    expect(result.rawPayload).toMatchObject({
+      publication: 'Example Engineering',
+    });
     expect(result.readableText).toContain('Public adapters need predictable parsing.');
     expect(result.normalizedMarkdown).toContain('# Adapters at Dawn');
     expect(result.normalizedMarkdown).toContain(

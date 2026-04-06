@@ -10,12 +10,21 @@ function normalizeHostname(hostname: string): string {
   return hostname.toLowerCase().replace(/^www\./, '');
 }
 
-function normalizePathname(input: string | URL | undefined): string | null {
+function normalizeUrl(input: string | URL | undefined): URL | null {
   if (input === undefined) {
     return null;
   }
 
-  const url = input instanceof URL ? input : new URL(input);
+  return input instanceof URL ? input : new URL(input);
+}
+
+function normalizePathname(input: string | URL | undefined): string | null {
+  const url = normalizeUrl(input);
+
+  if (url === null) {
+    return null;
+  }
+
   return url.pathname.toLowerCase();
 }
 
@@ -66,10 +75,12 @@ export function routeCaptureAdapter(
   options: RouteCaptureAdapterOptions = {},
 ): CaptureAdapterName {
   const url = input instanceof URL ? input : new URL(input);
-  const hostname = normalizeHostname(url.hostname);
   const pathname = url.pathname.toLowerCase();
-  const resolvedPathname =
-    normalizePathname(options.finalUrl) ?? normalizePathname(options.resolvedUrl);
+  const resolvedUrl = normalizeUrl(options.finalUrl) ?? normalizeUrl(options.resolvedUrl);
+  const resolvedPathname = normalizePathname(resolvedUrl ?? undefined);
+  const routingUrl = resolvedUrl ?? url;
+  const hostname = normalizeHostname(routingUrl.hostname);
+  const routingPathname = routingUrl.pathname.toLowerCase();
 
   if (
     pathname.endsWith('.pdf') ||
@@ -87,7 +98,7 @@ export function routeCaptureAdapter(
     return 'substack';
   }
 
-  if (hostname === 'github.com' && isRecognizedGitHubPage(pathname)) {
+  if (hostname === 'github.com' && isRecognizedGitHubPage(routingPathname)) {
     return 'github';
   }
 
