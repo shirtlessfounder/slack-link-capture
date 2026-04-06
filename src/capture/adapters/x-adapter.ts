@@ -1,60 +1,70 @@
-import { chromium } from 'playwright';
+import type { CaptureMedia, CaptureResult } from '../types';
 
-import type { CaptureResult } from '../types';
+const X_API_BASE_URL = 'https://api.x.com/2';
 
-const DEFAULT_NAVIGATION_TIMEOUT_MS = 10_000;
-const MAX_NAVIGATION_ATTEMPTS = 3;
-const TWEET_TEXT_SELECTOR = '[data-testid="tweetText"]';
-const FAILURE_SELECTORS = [
-  '[data-testid="error-detail"]',
-  '[data-testid="empty_state_header_text"]',
-  '[role="alert"]',
-];
-const READY_SELECTOR = [TWEET_TEXT_SELECTOR, ...FAILURE_SELECTORS].join(', ');
+type FetchFn = typeof fetch;
 
-interface NavigationResponseLike {
-  status: () => number;
-  headers: () => Record<string, string>;
-}
+type XApiError = {
+  detail?: string;
+  message?: string;
+  title?: string;
+};
 
-interface LocatorLike {
-  count: () => Promise<number>;
-  allInnerTexts: () => Promise<string[]>;
-}
+type XApiMedia = {
+  media_key: string;
+  preview_image_url?: string;
+  type?: string;
+  url?: string;
+};
 
-interface PageLike {
-  goto: (
-    url: string,
-    options: { waitUntil: 'domcontentloaded'; timeout: number },
-  ) => Promise<NavigationResponseLike | null | void>;
-  waitForSelector: (
-    selector: string,
-    options: { state: 'visible'; timeout: number },
-  ) => Promise<unknown>;
-  locator: (selector: string) => LocatorLike;
-  url: () => string;
-  content: () => Promise<string>;
-}
+type XApiPost = {
+  id: string;
+  text?: string;
+  author_id?: string;
+  conversation_id?: string;
+  created_at?: string;
+  attachments?: {
+    media_keys?: string[];
+  };
+  note_tweet?: {
+    text?: string;
+  };
+};
 
-interface BrowserContextLike {
-  newPage: () => Promise<PageLike>;
-  close: () => Promise<void>;
-}
+type XApiUser = {
+  id: string;
+  name?: string;
+  username?: string;
+};
 
-export interface BrowserLike {
-  newContext: (options: { storageState: string }) => Promise<BrowserContextLike>;
-  close: () => Promise<void>;
-}
+type XApiResponse<T> = {
+  data?: T;
+  errors?: XApiError[];
+  includes?: {
+    media?: XApiMedia[];
+    users?: XApiUser[];
+  };
+  meta?: Record<string, unknown>;
+  detail?: string;
+  title?: string;
+};
 
 export interface XCaptureOptions {
-  launchBrowser?: () => Promise<BrowserLike>;
-  navigationTimeoutMs?: number;
+  bearerToken?: string;
   environment?: NodeJS.ProcessEnv;
+  fetch?: FetchFn;
 }
 
-function isTimeoutError(error: unknown): error is Error {
-  return error instanceof Error && error.name === 'TimeoutError';
-}
+type XPostReference = {
+  canonicalPostUrl: string;
+  postId: string;
+};
+
+type XApiRequestResult<T> = {
+  body: XApiResponse<T>;
+  contentType: string | null;
+  httpStatus: number;
+};
 
 function normalizeText(value: string | null | undefined): string | null {
   if (value === null || value === undefined) {
@@ -65,184 +75,255 @@ function normalizeText(value: string | null | undefined): string | null {
   return normalized.length > 0 ? normalized : null;
 }
 
-function normalizeTexts(values: string[]): string[] {
-  const unique = new Set<string>();
+function resolveBearerToken(
+  optionsBearerToken: string | undefined,
+  environment: NodeJS.ProcessEnv,
+): string {
+  const bearerToken = normalizeText(optionsBearerToken ?? environment.X_BEARER_TOKEN);
 
-  for (const value of values) {
-    const normalized = normalizeText(value);
-
-    if (normalized !== null) {
-      unique.add(normalized);
-    }
+  if (bearerToken === null) {
+    throw new Error('X capture requires X_BEARER_TOKEN for X API lookup');
   }
 
-  return [...unique];
+  return bearerToken;
 }
 
-function resolveStorageStatePath(environment: NodeJS.ProcessEnv): string {
-  const storageStatePath = normalizeText(environment.X_STORAGE_STATE_PATH);
+function parseXPostReference(url: string): XPostReference {
+  const parsedUrl = new URL(url);
+  const hostname = parsedUrl.hostname.toLowerCase().replace(/^www\./, '');
+  const pathnameSegments = parsedUrl.pathname.split('/').filter((segment) => segment.length > 0);
+  const statusIndex = pathnameSegments.findIndex((segment) => segment === 'status');
+  const postId = pathnameSegments[statusIndex + 1] ?? '';
+  const authorHandle = pathnameSegments[statusIndex - 1] ?? 'i';
 
-  if (storageStatePath === null) {
-    throw new Error(
-      'X capture requires X_STORAGE_STATE_PATH to point to a Playwright storageState JSON file',
-    );
+  if (
+    (hostname !== 'x.com' && hostname !== 'twitter.com')
+    || statusIndex < 1
+    || !/^\d+$/.test(postId)
+  ) {
+    throw new Error(`X capture failed for ${url}: unsupported X post URL`);
   }
 
-  return storageStatePath;
+  return {
+    postId,
+    canonicalPostUrl: `https://x.com/${authorHandle}/status/${postId}`,
+  };
 }
 
-function detectAuthFailure(page: PageLike): string | null {
-  const finalUrl = page.url();
+function getPostText(post: XApiPost): string | null {
+  return normalizeText(post.note_tweet?.text ?? post.text);
+}
 
-  try {
-    const pathname = new URL(finalUrl).pathname;
+function getErrorMessage(url: string, body: XApiResponse<unknown>, fallbackStatus: number): string {
+  const details = [
+    body.detail,
+    body.title,
+    ...(body.errors ?? []).flatMap((error) => [error.detail, error.message, error.title]),
+  ]
+    .map((value) => normalizeText(value))
+    .filter((value): value is string => value !== null);
 
-    if (pathname.startsWith('/i/flow/login')) {
-      return 'redirected to X login flow';
-    }
-
-    if (pathname.startsWith('/account/access')) {
-      return 'hit X account challenge page';
-    }
-  } catch {
-    return null;
+  if (details.length > 0) {
+    return `X capture failed for ${url}: ${details[0]}`;
   }
 
-  return null;
+  return `X capture failed for ${url}: X API returned HTTP ${fallbackStatus}`;
 }
 
-async function extractFailureReason(page: PageLike): Promise<string | null> {
-  for (const selector of FAILURE_SELECTORS) {
-    const locator = page.locator(selector);
+async function fetchXApi<T>(
+  url: string,
+  bearerToken: string,
+  fetchImpl: FetchFn,
+): Promise<XApiRequestResult<T>> {
+  const response = await fetchImpl(url, {
+    headers: {
+      accept: 'application/json',
+      authorization: `Bearer ${bearerToken}`,
+    },
+  });
+  const contentType = response.headers.get('content-type');
+  const body = await response.json() as XApiResponse<T>;
 
-    if ((await locator.count()) === 0) {
-      continue;
-    }
-
-    const texts = normalizeTexts(await locator.allInnerTexts());
-
-    if (texts.length > 0) {
-      return texts[0] ?? null;
-    }
+  if (!response.ok) {
+    throw new Error(getErrorMessage(url, body, response.status));
   }
 
-  return null;
+  if (body.errors && body.errors.length > 0 && body.data === undefined) {
+    throw new Error(getErrorMessage(url, body, response.status));
+  }
+
+  return {
+    body,
+    contentType,
+    httpStatus: response.status,
+  };
 }
 
-async function extractTweetTexts(page: PageLike): Promise<string[]> {
-  return normalizeTexts(await page.locator(TWEET_TEXT_SELECTOR).allInnerTexts());
+function buildUserMap(users: XApiUser[] | undefined): Map<string, XApiUser> {
+  return new Map((users ?? []).map((user) => [user.id, user]));
 }
 
-function createTimeoutError(url: string, attempts: number, error: unknown): Error {
-  return new Error(`X capture timed out navigating to ${url} after ${attempts} attempts`, {
-    cause: error,
+function buildMediaMap(media: XApiMedia[] | undefined): Map<string, XApiMedia> {
+  return new Map((media ?? []).map((item) => [item.media_key, item]));
+}
+
+function mergeUniquePosts(primaryPost: XApiPost, threadPosts: XApiPost[]): XApiPost[] {
+  const postsById = new Map<string, XApiPost>();
+
+  postsById.set(primaryPost.id, primaryPost);
+
+  for (const post of threadPosts) {
+    postsById.set(post.id, post);
+  }
+
+  return [...postsById.values()].sort((left, right) => {
+    const leftTime = Date.parse(left.created_at ?? '') || 0;
+    const rightTime = Date.parse(right.created_at ?? '') || 0;
+
+    if (leftTime === rightTime) {
+      return left.id.localeCompare(right.id);
+    }
+
+    return leftTime - rightTime;
   });
 }
 
-function toCaptureError(url: string, error: unknown): Error {
-  if (error instanceof Error) {
-    if (error.message.startsWith('X capture failed')) {
-      return error;
-    }
+function buildReadableText(posts: XApiPost[], usersById: Map<string, XApiUser>): string | null {
+  const lines = posts
+    .map((post) => {
+      const text = getPostText(post);
 
-    return new Error(`X capture failed for ${url}: ${error.message}`, { cause: error });
+      if (text === null) {
+        return null;
+      }
+
+      const username = normalizeText(usersById.get(post.author_id ?? '')?.username);
+
+      if (username === null) {
+        return text;
+      }
+
+      return `@${username}: ${text}`;
+    })
+    .filter((line): line is string => line !== null);
+
+  if (lines.length === 0) {
+    return null;
   }
 
-  return new Error(`X capture failed for ${url}`, { cause: error });
+  return lines.join('\n\n');
 }
 
-async function defaultLaunchBrowser(): Promise<BrowserLike> {
-  return chromium.launch({ headless: true });
+function buildCaptureMedia(posts: XApiPost[], mediaByKey: Map<string, XApiMedia>): CaptureMedia[] {
+  const media: CaptureMedia[] = [];
+  const seenUrls = new Set<string>();
+
+  for (const post of posts) {
+    for (const mediaKey of post.attachments?.media_keys ?? []) {
+      const item = mediaByKey.get(mediaKey);
+      const url = normalizeText(item?.url ?? item?.preview_image_url);
+
+      if (url === null || seenUrls.has(url)) {
+        continue;
+      }
+
+      seenUrls.add(url);
+      media.push({
+        url,
+        contentType: normalizeText(item?.type),
+      });
+    }
+  }
+
+  return media;
 }
 
 export async function captureXUrl(
   url: string,
   options: XCaptureOptions = {},
 ): Promise<CaptureResult> {
-  const storageStatePath = resolveStorageStatePath(options.environment ?? process.env);
-  const navigationTimeoutMs = options.navigationTimeoutMs ?? DEFAULT_NAVIGATION_TIMEOUT_MS;
-  const launchBrowser = options.launchBrowser ?? defaultLaunchBrowser;
+  const environment = options.environment ?? process.env;
+  const bearerToken = resolveBearerToken(options.bearerToken, environment);
+  const fetchImpl = options.fetch ?? fetch;
+  const reference = parseXPostReference(url);
 
-  let lastError: unknown;
+  const lookupParams = new URLSearchParams({
+    expansions: 'author_id,attachments.media_keys',
+    'media.fields': 'preview_image_url,type,url',
+    'tweet.fields': 'attachments,author_id,conversation_id,created_at,note_tweet,text',
+    'user.fields': 'name,username',
+  });
+  const lookupResult = await fetchXApi<XApiPost>(
+    `${X_API_BASE_URL}/tweets/${reference.postId}?${lookupParams.toString()}`,
+    bearerToken,
+    fetchImpl,
+  );
+  const primaryPost = lookupResult.body.data;
 
-  for (let attempt = 1; attempt <= MAX_NAVIGATION_ATTEMPTS; attempt += 1) {
-    let browser: BrowserLike | null = null;
-    let context: BrowserContextLike | null = null;
-
-    try {
-      browser = await launchBrowser();
-      context = await browser.newContext({ storageState: storageStatePath });
-
-      const page = await context.newPage();
-      const response = await page.goto(url, {
-        waitUntil: 'domcontentloaded',
-        timeout: navigationTimeoutMs,
-      });
-      const authFailure = detectAuthFailure(page);
-
-      if (authFailure !== null) {
-        throw new Error(`X capture failed for ${url}: ${authFailure}`);
-      }
-
-      await page.waitForSelector(READY_SELECTOR, {
-        state: 'visible',
-        timeout: navigationTimeoutMs,
-      });
-
-      const failureReason = await extractFailureReason(page);
-
-      if (failureReason !== null) {
-        throw new Error(`X capture failed for ${url}: ${failureReason}`);
-      }
-
-      const tweetTexts = await extractTweetTexts(page);
-
-      if (tweetTexts.length === 0) {
-        throw new Error(`X capture failed for ${url}: no visible tweet text found`);
-      }
-
-      const readableText = tweetTexts.join('\n\n');
-      const rawHtml = await page.content();
-      const finalUrl = page.url();
-
-      return {
-        adapter: 'x',
-        finalUrl,
-        httpStatus: response?.status() ?? null,
-        contentType: response?.headers()['content-type'] ?? 'text/html',
-        title: tweetTexts[0] ?? null,
-        author: null,
-        publishedAt: null,
-        rawHtml,
-        normalizedMarkdown: readableText,
-        readableText,
-        rawPayload: {
-          captureMethod: 'playwright',
-          navigationAttempts: attempt,
-          postUrl: finalUrl,
-          sourceUrl: url,
-          tweetCount: tweetTexts.length,
-          tweetTexts,
-        },
-        media: [],
-      };
-    } catch (error) {
-      lastError = error;
-
-      if (isTimeoutError(error) && attempt < MAX_NAVIGATION_ATTEMPTS) {
-        continue;
-      }
-
-      if (isTimeoutError(error)) {
-        throw createTimeoutError(url, attempt, error);
-      }
-
-      throw toCaptureError(url, error);
-    } finally {
-      await context?.close();
-      await browser?.close();
-    }
+  if (primaryPost === undefined) {
+    throw new Error(`X capture failed for ${url}: X API returned no post data`);
   }
 
-  throw createTimeoutError(url, MAX_NAVIGATION_ATTEMPTS, lastError);
+  const threadSearchParams = new URLSearchParams({
+    query: `conversation_id:${primaryPost.conversation_id ?? primaryPost.id}`,
+    max_results: '100',
+    expansions: 'author_id,attachments.media_keys',
+    'media.fields': 'preview_image_url,type,url',
+    'tweet.fields': 'attachments,author_id,conversation_id,created_at,note_tweet,text',
+    'user.fields': 'name,username',
+  });
+
+  let threadSearchBody: XApiResponse<XApiPost[]> | null = null;
+
+  try {
+    const threadSearchResult = await fetchXApi<XApiPost[]>(
+      `${X_API_BASE_URL}/tweets/search/recent?${threadSearchParams.toString()}`,
+      bearerToken,
+      fetchImpl,
+    );
+    threadSearchBody = threadSearchResult.body;
+  } catch {
+    threadSearchBody = null;
+  }
+
+  const posts = mergeUniquePosts(primaryPost, threadSearchBody?.data ?? []);
+  const usersById = buildUserMap([
+    ...(lookupResult.body.includes?.users ?? []),
+    ...(threadSearchBody?.includes?.users ?? []),
+  ]);
+  const mediaByKey = buildMediaMap([
+    ...(lookupResult.body.includes?.media ?? []),
+    ...(threadSearchBody?.includes?.media ?? []),
+  ]);
+  const readableText = buildReadableText(posts, usersById);
+
+  if (readableText === null) {
+    throw new Error(`X capture failed for ${url}: X API returned no readable post text`);
+  }
+
+  const primaryText = getPostText(primaryPost);
+
+  return {
+    adapter: 'x',
+    finalUrl: reference.canonicalPostUrl,
+    httpStatus: lookupResult.httpStatus,
+    contentType: lookupResult.contentType ?? 'application/json',
+    title: primaryText,
+    author: normalizeText(usersById.get(primaryPost.author_id ?? '')?.username)
+      ? `@${usersById.get(primaryPost.author_id ?? '')?.username}`
+      : null,
+    publishedAt: primaryPost.created_at ? new Date(primaryPost.created_at) : null,
+    rawHtml: null,
+    normalizedMarkdown: readableText,
+    readableText,
+    rawPayload: {
+      captureMethod: 'x-api',
+      lookup: lookupResult.body,
+      postCount: posts.length,
+      postUrl: reference.canonicalPostUrl,
+      sourceUrl: url,
+      threadSearch: threadSearchBody,
+    },
+    media: buildCaptureMedia(posts, mediaByKey),
+  };
 }

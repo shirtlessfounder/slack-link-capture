@@ -286,7 +286,7 @@ export async function runPollJob(deps: PollJobDependencies): Promise<void> {
 
   await processCaptureQueue(deps, {
     includePending: true,
-    includeFailed: true,
+    includeFailed: false,
     jobName: 'poll',
   });
 }

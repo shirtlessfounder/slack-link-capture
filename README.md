@@ -20,16 +20,22 @@ Required env vars:
 - `DATABASE_URL`
 - `SLACK_BOT_TOKEN`
 - `SLACK_TEAM_ID`
-- `X_STORAGE_STATE_PATH`
+- `X_BEARER_TOKEN`
 
 Optional env vars:
 
+- `X_STORAGE_STATE_PATH`
 - `BACKFILL_DAYS`
 - `POLL_INTERVAL_MINUTES`
 - `SCRAPE_USER_AGENT`
 - `AWS_RDS_CA_CERT_PATH`
 
-For the X auth storage state file, see [docs/x-auth.md](docs/x-auth.md).
+For X API auth setup, see [docs/x-auth.md](docs/x-auth.md).
+
+Slack bot scope note:
+
+- public channel polling now expects `channels:join` so the bot can auto-join public channels before reading history
+- private channels still require the app to be explicitly invited
 
 ## Local Postgres
 

@@ -402,4 +402,59 @@ describe('slack poller', () => {
     expect(cursors.store.get('C123')?.lastScannedMessageTs).toBe(quietCursorTs);
     expect(historyInputs[1]).toEqual({ channelId: 'C123', oldest: quietCursorTs });
   });
+
+  it('records not_in_channel on one channel and continues polling the rest', async () => {
+    const links = createFakeLinksRepository();
+    const cursors = createFakeCursorsRepository({
+      C111: {
+        slackTeamId: 'T123',
+        slackChannelName: 'blocked-channel',
+        channelType: 'public_channel',
+      },
+      C222: {
+        slackTeamId: 'T123',
+        slackChannelName: 'general',
+        channelType: 'public_channel',
+      },
+    });
+    const slack: SlackApi = {
+      async listConversations(): Promise<SlackConversation[]> {
+        return [
+          { id: 'C111', name: 'blocked-channel', type: 'public_channel' },
+          { id: 'C222', name: 'general', type: 'public_channel' },
+        ];
+      },
+      async fetchConversationHistory(input: FetchHistoryInput): Promise<SlackHistoryPage> {
+        if (input.channelId === 'C111') {
+          throw new Error('An API error occurred: not_in_channel');
+        }
+
+        return {
+          messages: [
+            {
+              ts: '1712345682.000000',
+              text: 'New PR <https://github.com/openai/openai/pull/1?utm_source=slack|OpenAI PR>',
+              user: 'U789',
+            },
+          ],
+          nextCursor: null,
+        };
+      },
+      async getPermalink(channelId: string, messageTs: string): Promise<string> {
+        return `https://slack.test/archives/${channelId}/p${messageTs.replace('.', '')}`;
+      },
+    };
+
+    await runIncrementalPoll({
+      slack,
+      links,
+      cursors,
+      slackTeamId: 'T123',
+      now: () => new Date('2026-04-05T12:10:00.000Z'),
+    });
+
+    expect(cursors.store.get('C111')?.lastErrorMessage).toBe('An API error occurred: not_in_channel');
+    expect(cursors.store.get('C222')?.lastScannedMessageTs).toBe('1712345682.000000');
+    expect([...links.inserted.keys()]).toEqual(['https://github.com/openai/openai/pull/1']);
+  });
 });

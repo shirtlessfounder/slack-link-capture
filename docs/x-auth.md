@@ -1,83 +1,49 @@
-# X Auth Storage State
+# X API Auth
 
-The X adapter uses Playwright browser auth state from `X_STORAGE_STATE_PATH`. The file is sensitive: it contains cookies and local storage that can impersonate the logged-in X account. Do not commit it.
+The X adapter now uses the X API with a bearer token from the X developer portal. It no longer depends on Playwright browser storage state for normal post capture.
 
-## Create a fresh storageState file
+## Required env var
 
-Option 1 is quickest when you already have access to the account in a local browser session:
+Set this anywhere the worker reads its environment:
 
 ```bash
-mkdir -p /opt/slack-link-capture/secrets
-cd /Users/dylanvu/slack-link-capture
-pnpm exec playwright codegen https://x.com/home --save-storage=/opt/slack-link-capture/secrets/x-storage-state.json
+export X_BEARER_TOKEN=your-x-bearer-token
 ```
 
-When the Playwright browser opens:
+This is the token copied from the X developer dashboard under your project or app `Keys and tokens` page.
 
-1. Log in to X.
-2. Open a post that the capture service should be able to read.
-3. Close the browser window.
+## How to get the bearer token
 
-Closing the codegen browser writes the authenticated `storageState` JSON file.
+1. Open your X developer project.
+2. Go to `Keys and tokens`.
+3. Copy the `Bearer Token`.
+4. Store it in your shell env, cron env, or `.env` file as `X_BEARER_TOKEN`.
 
-Option 2 is better if you want an explicit scripted refresh:
+## Optional legacy env var
 
-```ts
-import { chromium } from 'playwright';
-
-const browser = await chromium.launch({ headless: false });
-const context = await browser.newContext();
-const page = await context.newPage();
-
-await page.goto('https://x.com/home');
-// Complete login manually in the browser window.
-await page.context().storageState({
-  path: '/opt/slack-link-capture/secrets/x-storage-state.json',
-});
-
-await browser.close();
-```
+`X_STORAGE_STATE_PATH` is still accepted as an optional env var for compatibility with older local setups, but it is not required for the API-backed X adapter.
 
 ## Store it on the AWS host
 
-Recommended host path:
+Recommended pattern:
 
 ```bash
-sudo mkdir -p /opt/slack-link-capture/secrets
-sudo chown "$USER" /opt/slack-link-capture/secrets
-chmod 700 /opt/slack-link-capture/secrets
-chmod 600 /opt/slack-link-capture/secrets/x-storage-state.json
+export X_BEARER_TOKEN=your-x-bearer-token
 ```
 
-Keep the file outside the repository checkout so it never shows up in git status or backups of the repo directory.
+If you use a shell wrapper or env file for cron, put the same variable there instead of committing it to the repository.
 
-## Configure the service
+## Failure signals
 
-Set the env var anywhere the worker reads its environment:
+Common failures that usually point to X API auth or access issues:
 
-```bash
-export X_STORAGE_STATE_PATH=/opt/slack-link-capture/secrets/x-storage-state.json
-```
+- `X capture requires X_BEARER_TOKEN for X API lookup`
+- `X capture failed ... X API returned HTTP 401`
+- `X capture failed ... X API returned HTTP 403`
+- `X capture failed ... Could not find tweet with id ...`
 
-If you run the worker from cron, system env, or a shell wrapper, update that location with the same absolute path.
+When those appear:
 
-## Refresh procedure
-
-1. Generate a replacement JSON file with one of the commands above.
-2. Atomically move it into place:
-
-```bash
-mv /opt/slack-link-capture/secrets/x-storage-state.json.new \
-  /opt/slack-link-capture/secrets/x-storage-state.json
-```
-
-3. Re-run the X contract test locally or the next scheduled capture on the host.
-
-## Failure signals that usually mean auth expired
-
-- The adapter throws `X capture failed ... no visible tweet text found`.
-- The final page URL lands on `/i/flow/login` or another challenge/login page.
-- The adapter times out navigating three times in a row on X URLs that previously worked.
-- X returns a visible page error instead of tweet text.
-
-When those appear, refresh the storageState file before investigating scraping logic.
+1. confirm the bearer token is present in the environment
+2. confirm the token has access to the X API product/tier you expect
+3. rotate/regenerate the token if needed

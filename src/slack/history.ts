@@ -28,8 +28,18 @@ type ConversationsHistoryResponse = {
   };
 };
 
+type ConversationsJoinResponse = {
+  ok?: boolean;
+  error?: string;
+};
+
 function compareSlackTimestamp(left: string, right: string): number {
   return Number.parseFloat(left) - Number.parseFloat(right);
+}
+
+function isNotInChannelError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes('not_in_channel');
 }
 
 function normalizeStructuredValue(value: unknown): SlackStructuredValue | undefined {
@@ -155,7 +165,27 @@ export async function fetchConversationHistory(
     args.cursor = input.cursor;
   }
 
-  const response = (await client.conversations.history(args)) as ConversationsHistoryResponse;
+  let response: ConversationsHistoryResponse;
+
+  try {
+    response = (await client.conversations.history(args)) as ConversationsHistoryResponse;
+  } catch (error) {
+    if (!isNotInChannelError(error)) {
+      throw error;
+    }
+
+    const joinResponse = (await client.conversations.join({
+      channel: input.channelId,
+    })) as ConversationsJoinResponse;
+
+    if (joinResponse.ok === false) {
+      throw new Error(
+        `slack conversations.join failed: ${joinResponse.error ?? 'unknown error'}`,
+      );
+    }
+
+    response = (await client.conversations.history(args)) as ConversationsHistoryResponse;
+  }
 
   if (response.ok === false) {
     throw new Error(`slack conversations.history failed: ${response.error ?? 'unknown error'}`);

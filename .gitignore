@@ -2,6 +2,9 @@
 node_modules/
 .env
 .env.local
+.env.*
+!.env.example
+secrets/
 coverage/
 dist/
 .DS_Store

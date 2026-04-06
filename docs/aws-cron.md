@@ -9,10 +9,11 @@ Set these in the crontab or in the shell wrapper that launches the worker:
 - `DATABASE_URL`
 - `SLACK_BOT_TOKEN`
 - `SLACK_TEAM_ID`
-- `X_STORAGE_STATE_PATH`
+- `X_BEARER_TOKEN`
 
 Optional environment variables:
 
+- `X_STORAGE_STATE_PATH`
 - `BACKFILL_DAYS`
 - `POLL_INTERVAL_MINUTES`
 - `SCRAPE_USER_AGENT`
@@ -25,23 +26,22 @@ PATH=/usr/local/bin:/usr/bin:/bin
 DATABASE_URL=postgres://postgres:postgres@db-host:5432/slack_link_capture
 SLACK_BOT_TOKEN=xoxb-...
 SLACK_TEAM_ID=T12345678
-X_STORAGE_STATE_PATH=/opt/slack-link-capture/secrets/x-storage-state.json
+X_BEARER_TOKEN=your-x-bearer-token
 SCRAPE_USER_AGENT=slack-link-capture/1.0
 AWS_RDS_CA_CERT_PATH=/opt/slack-link-capture/certs/rds-ca.pem
 ```
 
-For the X storage state file setup, see [x-auth.md](x-auth.md).
+For X API auth setup, see [x-auth.md](x-auth.md).
 
 ## Dependency install
 
 1. Install Node.js 22 and `pnpm` on the host.
 2. Check out the repo to `/opt/slack-link-capture`.
-3. Install package dependencies and the Playwright browser used by the X adapter:
+3. Install package dependencies:
 
 ```bash
 cd /opt/slack-link-capture
 pnpm install --frozen-lockfile
-pnpm exec playwright install chromium
 ```
 
 4. Create the log directory:

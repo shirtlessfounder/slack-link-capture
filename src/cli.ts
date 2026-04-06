@@ -75,10 +75,7 @@ function createCaptureAdapters(): CaptureAdapterMap {
     substack: (url) => captureSubstackUrl(url, { userAgent: env.scrapeUserAgent }),
     x: (url) =>
       captureXUrl(url, {
-        environment: {
-          ...process.env,
-          X_STORAGE_STATE_PATH: env.xStorageStatePath,
-        },
+        bearerToken: env.xBearerToken,
       }),
   };
 }

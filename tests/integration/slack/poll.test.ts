@@ -308,7 +308,7 @@ describe('runIncrementalPoll', () => {
     ]);
   });
 
-  it('captures only unseen pending links and retryable failed links during poll', async () => {
+  it('captures only unseen pending links during poll', async () => {
     const historyPage = loadHistoryFixture('thread-with-links.json');
     const historyInputs: FetchHistoryInput[] = [];
     const slack = createSlackFixtureApi(
@@ -411,14 +411,15 @@ describe('runIncrementalPoll', () => {
     const githubLink = await links.findLinkByCanonicalUrl('https://github.com/openai/openai/pull/1');
 
     expect(historyInputs).toEqual([{ channelId: 'C123', oldest: '1712345680.000000' }]);
-    expect(capturedUrls).toHaveLength(2);
-    expect(capturedUrls).toContain('https://example.com/retry');
+    expect(capturedUrls).toHaveLength(1);
+    expect(capturedUrls).not.toContain('https://example.com/retry');
     expect(capturedUrls).toContain('https://github.com/openai/openai/pull/1?utm_source=slack');
     expect(capturedUrls).not.toContain('https://example.com/story?utm_campaign=followup');
     expect(duplicateLink?.status).toBe('captured');
     expect(duplicateLink?.title).toBe('Already Captured');
     expect(duplicateLink?.capturedAt?.toISOString()).toBe('2026-04-05T11:59:00.000Z');
-    expect(retryLink?.status).toBe('captured');
+    expect(retryLink?.status).toBe('failed');
+    expect(retryLink?.errorCode).toBe('fetch_failed');
     expect(githubLink?.status).toBe('captured');
   });
 });

@@ -8,10 +8,11 @@ describe('loadEnv', () => {
       DATABASE_URL: 'postgres://localhost/test',
       SLACK_BOT_TOKEN: 'xoxb-test',
       SLACK_TEAM_ID: 'T123',
-      X_STORAGE_STATE_PATH: '/tmp/x.json',
+      X_BEARER_TOKEN: 'x-bearer-test',
     });
 
     expect(env.slackBotToken).toBe('xoxb-test');
+    expect(env.xBearerToken).toBe('x-bearer-test');
     expect(env.backfillDays).toBe(30);
     expect(env.pollIntervalMinutes).toBe(10);
   });

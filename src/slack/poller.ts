@@ -55,6 +55,11 @@ function compareSlackTimestamp(left: string, right: string): number {
   return Number.parseFloat(left) - Number.parseFloat(right);
 }
 
+function isNotInChannelError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes('not_in_channel');
+}
+
 function maxSlackTimestamp(current: string | null, next: string): string {
   if (current === null) {
     return next;
@@ -220,6 +225,11 @@ async function runPoller(
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           await input.cursors.markPollFailure(conversation.id, message, runAt);
+
+          if (isNotInChannelError(error)) {
+            return;
+          }
+
           throw error;
         }
       }),

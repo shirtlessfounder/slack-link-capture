@@ -86,3 +86,21 @@ create index if not exists sl_capture_attempts_canonical_url_created_at_idx
   on sl_capture_attempts (canonical_url, created_at desc);
 create index if not exists sl_capture_attempts_status_idx
   on sl_capture_attempts (status);
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM pg_roles
+    WHERE rolname = 'niyant'
+  ) THEN
+    GRANT ALL PRIVILEGES ON TABLE sl_links TO niyant;
+    GRANT ALL PRIVILEGES ON TABLE sl_link_media TO niyant;
+    GRANT ALL PRIVILEGES ON TABLE sl_channel_cursors TO niyant;
+    GRANT ALL PRIVILEGES ON TABLE sl_capture_attempts TO niyant;
+    GRANT ALL PRIVILEGES ON SEQUENCE sl_links_id_seq TO niyant;
+    GRANT ALL PRIVILEGES ON SEQUENCE sl_link_media_id_seq TO niyant;
+    GRANT ALL PRIVILEGES ON SEQUENCE sl_channel_cursors_id_seq TO niyant;
+    GRANT ALL PRIVILEGES ON SEQUENCE sl_capture_attempts_id_seq TO niyant;
+  END IF;
+END $$;
