@@ -1,0 +1,145 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import type { Pool } from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { runBackfill } from '../../../src/slack/poller';
+import type { SlackApi, SlackConversation, SlackHistoryPage } from '../../../src/slack/types';
+import { runMigrations } from '../../../src/db/migrate';
+import { createPool } from '../../../src/db/pool';
+import { createCursorsRepository } from '../../../src/db/repositories/cursors-repository';
+import { createLinksRepository } from '../../../src/db/repositories/links-repository';
+
+const databaseUrl =
+  process.env.DATABASE_URL ??
+  'postgres://postgres:postgres@localhost:54329/slack_link_capture';
+
+async function waitForDatabase(pool: Pool): Promise<void> {
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    try {
+      await pool.query('select 1');
+      return;
+    } catch (error) {
+      lastError = error;
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, 1_000));
+    }
+  }
+
+  throw lastError;
+}
+
+async function resetSchema(pool: Pool): Promise<void> {
+  await pool.query(`
+    drop table if exists sl_capture_attempts, sl_link_media, sl_channel_cursors, sl_links, schema_migrations cascade;
+  `);
+}
+
+function loadHistoryFixture(name: string): SlackHistoryPage {
+  return JSON.parse(
+    readFileSync(resolve(__dirname, '../../fixtures/slack/messages', name), 'utf8'),
+  ) as SlackHistoryPage;
+}
+
+function createSlackFixtureApi(
+  conversation: SlackConversation,
+  historyPage: SlackHistoryPage,
+): SlackApi {
+  return {
+    async listConversations(): Promise<SlackConversation[]> {
+      return [conversation];
+    },
+    async fetchConversationHistory(): Promise<SlackHistoryPage> {
+      return historyPage;
+    },
+    async getPermalink(channelId: string, messageTs: string): Promise<string> {
+      return `https://slack.test/archives/${channelId}/p${messageTs.replace('.', '')}`;
+    },
+  };
+}
+
+describe('runBackfill', () => {
+  let pool: Pool;
+
+  beforeAll(async () => {
+    pool = createPool(databaseUrl);
+    await waitForDatabase(pool);
+  });
+
+  beforeEach(async () => {
+    await resetSchema(pool);
+    await runMigrations(pool);
+  });
+
+  afterAll(async () => {
+    await resetSchema(pool);
+    await pool.end();
+  });
+
+  it('creates channel cursors and inserts pending links from fixture messages', async () => {
+    const historyPage = loadHistoryFixture('public-channel.json');
+    const slack = createSlackFixtureApi(
+      { id: 'C123', name: 'general', type: 'public_channel' },
+      historyPage,
+    );
+    const links = createLinksRepository(pool);
+    const cursors = createCursorsRepository(pool);
+
+    await runBackfill({
+      slack,
+      links,
+      cursors,
+      slackTeamId: 'T123',
+      backfillDays: 30,
+      now: () => new Date('2026-04-05T12:00:00.000Z'),
+    });
+
+    const cursorRows = await cursors.listChannelCursors();
+    const exampleLink = await links.findLinkByCanonicalUrl('https://example.com/story');
+    const xLink = await links.findLinkByCanonicalUrl(
+      'https://x.com/OpenAI/status/1234567890?s=20',
+    );
+    const countResult = await pool.query<{ count: string }>('select count(*) from sl_links');
+
+    expect(cursorRows).toHaveLength(1);
+    expect(cursorRows[0]?.slackChannelId).toBe('C123');
+    expect(cursorRows[0]?.backfillCompletedAt?.toISOString()).toBe('2026-04-05T12:00:00.000Z');
+    expect(cursorRows[0]?.lastScannedMessageTs).toBe('1712345679.123456');
+    expect(exampleLink?.status).toBe('pending');
+    expect(exampleLink?.slackPermalink).toBe('https://slack.test/archives/C123/p1712345678123456');
+    expect(xLink?.status).toBe('pending');
+    expect(countResult.rows[0]?.count).toBe('2');
+  });
+
+  it('advances quiet channels to the backfill run time when no qualifying messages are found', async () => {
+    const runAt = new Date('2026-04-05T12:00:00.000Z');
+    const quietCursorTs = (runAt.getTime() / 1_000).toFixed(6);
+    const historyPage = loadHistoryFixture('quiet-channel.json');
+    const slack = createSlackFixtureApi(
+      { id: 'C777', name: 'quiet', type: 'public_channel' },
+      historyPage,
+    );
+    const links = createLinksRepository(pool);
+    const cursors = createCursorsRepository(pool);
+
+    await runBackfill({
+      slack,
+      links,
+      cursors,
+      slackTeamId: 'T123',
+      backfillDays: 30,
+      now: () => runAt,
+    });
+
+    const cursorRows = await cursors.listChannelCursors();
+    const countResult = await pool.query<{ count: string }>('select count(*) from sl_links');
+
+    expect(cursorRows).toHaveLength(1);
+    expect(cursorRows[0]?.slackChannelId).toBe('C777');
+    expect(cursorRows[0]?.lastScannedMessageTs).toBe(quietCursorTs);
+    expect(cursorRows[0]?.backfillCompletedAt?.toISOString()).toBe('2026-04-05T12:00:00.000Z');
+    expect(countResult.rows[0]?.count).toBe('0');
+  });
+});

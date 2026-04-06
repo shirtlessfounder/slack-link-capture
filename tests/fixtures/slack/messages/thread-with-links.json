@@ -1,0 +1,15 @@
+{
+  "messages": [
+    {
+      "ts": "1712345681.000000",
+      "text": "Duplicate https://example.com/story?utm_campaign=followup",
+      "user": "U456"
+    },
+    {
+      "ts": "1712345682.000000",
+      "text": "New PR <https://github.com/openai/openai/pull/1?utm_source=slack|OpenAI PR>",
+      "user": "U789"
+    }
+  ],
+  "nextCursor": null
+}
