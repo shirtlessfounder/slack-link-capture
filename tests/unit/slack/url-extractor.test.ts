@@ -68,6 +68,40 @@ describe('extractUrlsFromSlackMessage', () => {
     ]);
   });
 
+  it('ignores hidden action metadata values while keeping visible structured link fields', () => {
+    const urls = extractUrlsFromSlackMessage({
+      ts: '1712345678.123456',
+      user: 'U123',
+      blocks: [
+        {
+          type: 'actions',
+          elements: [
+            {
+              type: 'button',
+              text: {
+                type: 'plain_text',
+                text: 'Open item',
+              },
+              value: 'https://example.com/hidden-action',
+              url: 'https://example.com/visible-button?utm_source=slack',
+            },
+          ],
+        },
+      ],
+      attachments: [
+        {
+          fallback: 'Attachment summary without plain url',
+          titleLink: 'https://github.com/openai/openai/pull/2?utm_source=slack',
+        },
+      ],
+    });
+
+    expect(urls).toEqual([
+      'https://example.com/visible-button?utm_source=slack',
+      'https://github.com/openai/openai/pull/2?utm_source=slack',
+    ]);
+  });
+
   it('ignores mailto links and slack channel mentions', () => {
     const urls = extractUrlsFromSlackMessage({
       ts: '1712345678.123456',

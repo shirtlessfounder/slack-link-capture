@@ -3,7 +3,7 @@ import type { SlackMessage, SlackStructuredValue } from './types';
 const URL_PATTERN =
   /<(https?:\/\/[^>|]+)(?:\|[^>]+)?>|https?:\/\/[^\s<>()]+/gi;
 const DIRECT_URL_KEYS = new Set(['url', 'from_url', 'fromUrl', 'title_link', 'titleLink', 'original_url', 'originalUrl']);
-const TEXT_URL_KEYS = new Set(['text', 'fallback', 'title', 'pretext', 'value']);
+const TEXT_URL_KEYS = new Set(['text', 'fallback', 'title', 'pretext']);
 
 function trimTrailingPunctuation(input: string): string {
   let value = input;
