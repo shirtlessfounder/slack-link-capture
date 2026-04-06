@@ -4,7 +4,7 @@ import type { ChannelCursorRecord, UpsertChannelCursorInput } from '../db/reposi
 import type { InsertPendingLinkInput } from '../db/repositories/links-repository';
 import { canonicalizeUrl } from '../capture/canonicalize';
 import { extractUrlsFromSlackMessage } from './url-extractor';
-import type { SlackApi, SlackConversation } from './types';
+import type { SlackApi, SlackConversation, SlackMessage } from './types';
 
 type LinksRepository = {
   insertPendingLink(input: InsertPendingLinkInput): Promise<unknown>;
@@ -93,21 +93,15 @@ async function processMessageUrls(input: {
   slackTeamId: string;
   channelId: string;
   channelName: string | null;
-  messageTs: string;
-  messageText: string | null | undefined;
-  userId: string | null | undefined;
+  message: SlackMessage;
 }): Promise<void> {
-  const urls = extractUrlsFromSlackMessage({
-    ts: input.messageTs,
-    text: input.messageText ?? null,
-    user: input.userId ?? null,
-  });
+  const urls = extractUrlsFromSlackMessage(input.message);
 
   if (urls.length === 0) {
     return;
   }
 
-  const permalink = await input.slack.getPermalink(input.channelId, input.messageTs);
+  const permalink = await input.slack.getPermalink(input.channelId, input.message.ts);
 
   for (const url of urls) {
     const canonicalized = canonicalizeUrl(url);
@@ -120,8 +114,8 @@ async function processMessageUrls(input: {
       slackTeamId: input.slackTeamId,
       slackChannelId: input.channelId,
       slackChannelName: input.channelName,
-      slackUserId: input.userId ?? null,
-      slackMessageTs: input.messageTs,
+      slackUserId: input.message.user ?? null,
+      slackMessageTs: input.message.ts,
       slackPermalink: permalink,
     });
   }
@@ -168,16 +162,14 @@ async function processConversation(input: ProcessConversationInput): Promise<voi
         slackTeamId: input.slackTeamId,
         channelId: conversation.id,
         channelName: conversation.name,
-        messageTs: message.ts,
-        messageText: message.text,
-        userId: message.user,
+        message,
       });
     }
 
     historyCursor = page.nextCursor ?? undefined;
   } while (historyCursor);
 
-  const finalTs = latestMessageTs ?? input.oldest ?? toSlackTimestamp(runAt);
+  const finalTs = latestMessageTs ?? toSlackTimestamp(runAt);
 
   if (input.completeBackfill) {
     await cursors.markBackfillCompleted(conversation.id, runAt, finalTs);

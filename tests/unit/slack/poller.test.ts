@@ -253,8 +253,24 @@ describe('slack poller', () => {
               },
               {
                 ts: '1712345679.123456',
-                text: 'Tweet <https://twitter.com/OpenAI/status/1234567890?utm_medium=social&s=20|tweet>',
                 user: 'U456',
+                blocks: [
+                  {
+                    type: 'rich_text',
+                    elements: [
+                      {
+                        type: 'rich_text_section',
+                        elements: [
+                          { type: 'text', text: 'Tweet shared in blocks' },
+                          {
+                            type: 'link',
+                            url: 'https://twitter.com/OpenAI/status/1234567890?utm_medium=social&s=20',
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
               },
             ],
             nextCursor: null,
@@ -349,5 +365,41 @@ describe('slack poller', () => {
     expect(cursors.store.get('C123')?.lastSuccessfulPollAt?.toISOString()).toBe(
       '2026-04-05T12:10:00.000Z',
     );
+  });
+
+  it('advances a quiet backfill to the run time so incremental polling does not reuse the backfill oldest cursor', async () => {
+    const runAt = new Date('2026-04-05T12:00:00.000Z');
+    const quietCursorTs = (runAt.getTime() / 1_000).toFixed(6);
+    const links = createFakeLinksRepository();
+    const cursors = createFakeCursorsRepository();
+    const { historyInputs, slack } = createFakeSlackApi(
+      [{ id: 'C123', name: 'general', type: 'public_channel' }],
+      {
+        C123: [
+          { messages: [], nextCursor: null },
+          { messages: [], nextCursor: null },
+        ],
+      },
+    );
+
+    await runBackfill({
+      slack,
+      links,
+      cursors,
+      slackTeamId: 'T123',
+      backfillDays: 30,
+      now: () => runAt,
+    });
+
+    await runIncrementalPoll({
+      slack,
+      links,
+      cursors,
+      slackTeamId: 'T123',
+      now: () => new Date('2026-04-05T12:10:00.000Z'),
+    });
+
+    expect(cursors.store.get('C123')?.lastScannedMessageTs).toBe(quietCursorTs);
+    expect(historyInputs[1]).toEqual({ channelId: 'C123', oldest: quietCursorTs });
   });
 });

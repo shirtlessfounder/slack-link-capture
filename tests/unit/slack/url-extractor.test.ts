@@ -33,6 +33,41 @@ describe('extractUrlsFromSlackMessage', () => {
     expect(urls).toEqual(['https://example.com/story?utm_source=slack']);
   });
 
+  it('extracts urls from structured slack payloads without plain text urls', () => {
+    const urls = extractUrlsFromSlackMessage({
+      ts: '1712345678.123456',
+      user: 'U123',
+      blocks: [
+        {
+          type: 'rich_text',
+          elements: [
+            {
+              type: 'rich_text_section',
+              elements: [
+                { type: 'text', text: 'Shared via block payload' },
+                {
+                  type: 'link',
+                  url: 'https://example.com/structured?utm_source=slack',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      attachments: [
+        {
+          titleLink: 'https://github.com/openai/openai/pull/1?utm_source=slack',
+          fallback: 'fallback text without plain url',
+        },
+      ],
+    });
+
+    expect(urls).toEqual([
+      'https://example.com/structured?utm_source=slack',
+      'https://github.com/openai/openai/pull/1?utm_source=slack',
+    ]);
+  });
+
   it('ignores mailto links and slack channel mentions', () => {
     const urls = extractUrlsFromSlackMessage({
       ts: '1712345678.123456',

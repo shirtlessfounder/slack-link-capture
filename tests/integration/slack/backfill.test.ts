@@ -112,4 +112,34 @@ describe('runBackfill', () => {
     expect(xLink?.status).toBe('pending');
     expect(countResult.rows[0]?.count).toBe('2');
   });
+
+  it('advances quiet channels to the backfill run time when no qualifying messages are found', async () => {
+    const runAt = new Date('2026-04-05T12:00:00.000Z');
+    const quietCursorTs = (runAt.getTime() / 1_000).toFixed(6);
+    const historyPage = loadHistoryFixture('quiet-channel.json');
+    const slack = createSlackFixtureApi(
+      { id: 'C777', name: 'quiet', type: 'public_channel' },
+      historyPage,
+    );
+    const links = createLinksRepository(pool);
+    const cursors = createCursorsRepository(pool);
+
+    await runBackfill({
+      slack,
+      links,
+      cursors,
+      slackTeamId: 'T123',
+      backfillDays: 30,
+      now: () => runAt,
+    });
+
+    const cursorRows = await cursors.listChannelCursors();
+    const countResult = await pool.query<{ count: string }>('select count(*) from sl_links');
+
+    expect(cursorRows).toHaveLength(1);
+    expect(cursorRows[0]?.slackChannelId).toBe('C777');
+    expect(cursorRows[0]?.lastScannedMessageTs).toBe(quietCursorTs);
+    expect(cursorRows[0]?.backfillCompletedAt?.toISOString()).toBe('2026-04-05T12:00:00.000Z');
+    expect(countResult.rows[0]?.count).toBe('0');
+  });
 });

@@ -1,5 +1,17 @@
 export type SlackConversationType = 'public_channel' | 'private_channel' | 'mpim';
 
+export type SlackStructuredValue =
+  | string
+  | number
+  | boolean
+  | null
+  | SlackStructuredObject
+  | SlackStructuredValue[];
+
+export type SlackStructuredObject = {
+  [key: string]: SlackStructuredValue;
+};
+
 export type SlackConversation = {
   id: string;
   name: string | null;
@@ -12,6 +24,8 @@ export type SlackMessage = {
   user?: string | null;
   subtype?: string | null;
   threadTs?: string | null;
+  blocks?: SlackStructuredObject[] | null;
+  attachments?: SlackStructuredObject[] | null;
 };
 
 export type FetchHistoryInput = {

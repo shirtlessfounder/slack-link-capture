@@ -7,8 +7,27 @@
     },
     {
       "ts": "1712345679.123456",
-      "text": "Tweet <https://twitter.com/OpenAI/status/1234567890?utm_medium=social&s=20|tweet>",
-      "user": "U456"
+      "user": "U456",
+      "blocks": [
+        {
+          "type": "rich_text",
+          "elements": [
+            {
+              "type": "rich_text_section",
+              "elements": [
+                {
+                  "type": "text",
+                  "text": "Tweet shared in blocks"
+                },
+                {
+                  "type": "link",
+                  "url": "https://twitter.com/OpenAI/status/1234567890?utm_medium=social&s=20"
+                }
+              ]
+            }
+          ]
+        }
+      ]
     }
   ],
   "nextCursor": null

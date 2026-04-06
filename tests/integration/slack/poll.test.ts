@@ -138,4 +138,46 @@ describe('runIncrementalPoll', () => {
     expect(githubLink?.status).toBe('pending');
     expect(countResult.rows[0]?.count).toBe('2');
   });
+
+  it('uses the advanced quiet-channel cursor on the next incremental poll', async () => {
+    const quietCursorTs = (new Date('2026-04-05T12:00:00.000Z').getTime() / 1_000).toFixed(6);
+    const historyPage = loadHistoryFixture('quiet-channel.json');
+    const historyInputs: FetchHistoryInput[] = [];
+    const slack = createSlackFixtureApi(
+      { id: 'C777', name: 'quiet', type: 'public_channel' },
+      historyPage,
+      historyInputs,
+    );
+    const links = createLinksRepository(pool);
+    const cursors = createCursorsRepository(pool);
+
+    await cursors.upsertChannelCursor({
+      slackTeamId: 'T123',
+      slackChannelId: 'C777',
+      slackChannelName: 'quiet',
+      channelType: 'public_channel',
+    });
+    await cursors.markBackfillStarted('C777', new Date('2026-04-05T12:00:00.000Z'));
+    await cursors.markBackfillCompleted(
+      'C777',
+      new Date('2026-04-05T12:00:00.000Z'),
+      quietCursorTs,
+    );
+
+    await runIncrementalPoll({
+      slack,
+      links,
+      cursors,
+      slackTeamId: 'T123',
+      now: () => new Date('2026-04-05T12:10:00.000Z'),
+    });
+
+    const cursorRows = await cursors.listChannelCursors();
+    const countResult = await pool.query<{ count: string }>('select count(*) from sl_links');
+
+    expect(historyInputs).toEqual([{ channelId: 'C777', oldest: quietCursorTs }]);
+    expect(cursorRows).toHaveLength(1);
+    expect(cursorRows[0]?.slackChannelId).toBe('C777');
+    expect(countResult.rows[0]?.count).toBe('0');
+  });
 });
