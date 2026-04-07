@@ -64,6 +64,7 @@ type XApiRequestResult<T> = {
   body: XApiResponse<T>;
   contentType: string | null;
   httpStatus: number;
+  rateLimit?: { limit: number; remaining: number; reset: number };
 };
 
 function normalizeText(value: string | null | undefined): string | null {
@@ -124,23 +125,65 @@ function getErrorMessage(url: string, body: XApiResponse<unknown>, fallbackStatu
     .filter((value): value is string => value !== null);
 
   if (details.length > 0) {
-    return `X capture failed for ${url}: ${details[0]}`;
+    const msg = details[0];
+    // Better error for rate limits
+    if (fallbackStatus === 429 || (msg && msg.toLowerCase().includes('rate'))) {
+      return `X capture failed for ${url}: rate limited`;
+    }
+    return `X capture failed for ${url}: ${msg}`;
   }
 
   return `X capture failed for ${url}: X API returned HTTP ${fallbackStatus}`;
 }
+
+// Track rate limit state across calls
+let lastRateLimitReset = 0;
+let rateLimitRemaining = 60;
 
 async function fetchXApi<T>(
   url: string,
   bearerToken: string,
   fetchImpl: FetchFn,
 ): Promise<XApiRequestResult<T>> {
+  // Wait if we're close to rate limit
+  if (rateLimitRemaining < 5 && lastRateLimitReset > Date.now()) {
+    const waitMs = lastRateLimitReset - Date.now() + 500;
+    if (waitMs > 0 && waitMs < 90000) {
+      await new Promise(r => setTimeout(r, waitMs));
+    }
+  }
+
   const response = await fetchImpl(url, {
     headers: {
       accept: 'application/json',
       authorization: `Bearer ${bearerToken}`,
     },
   });
+
+  // Parse rate limit headers
+  const limit = Number(response.headers.get('x-rate-limit-limit') ?? 60);
+  rateLimitRemaining = Number(response.headers.get('x-rate-limit-remaining') ?? limit);
+  const resetTs = Number(response.headers.get('x-rate-limit-reset') ?? 0) * 1000;
+  if (resetTs > 0) lastRateLimitReset = resetTs;
+
+  // If we're rate limited (429), wait and retry once
+  if (response.status === 429) {
+    const retryAfter = Number(response.headers.get('retry-after') ?? 15) * 1000;
+    await new Promise(r => setTimeout(r, retryAfter + 500));
+    const retryResponse = await fetchImpl(url, {
+      headers: {
+        accept: 'application/json',
+        authorization: `Bearer ${bearerToken}`,
+      },
+    });
+    rateLimitRemaining = Number(retryResponse.headers.get('x-rate-limit-remaining') ?? limit);
+    const retryReset = Number(retryResponse.headers.get('x-rate-limit-reset') ?? 0) * 1000;
+    if (retryReset > 0) lastRateLimitReset = retryReset;
+    const contentType = retryResponse.headers.get('content-type');
+    const body = await retryResponse.json() as XApiResponse<T>;
+    return { body, contentType, httpStatus: retryResponse.status };
+  }
+
   const contentType = response.headers.get('content-type');
   const body = await response.json() as XApiResponse<T>;
 
@@ -156,6 +199,7 @@ async function fetchXApi<T>(
     body,
     contentType,
     httpStatus: response.status,
+    rateLimit: { limit, remaining: rateLimitRemaining, reset: lastRateLimitReset },
   };
 }
 
